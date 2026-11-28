@@ -62,9 +62,11 @@ Gemini AI
 
 ### Frontend
 
-* React.js
+* React.js (Vite)
+* Material UI
+* Redux Toolkit
 * Axios
-* Tailwind CSS
+* Keycloak login (OAuth2 + PKCE)
 
 ### AI Integration
 
@@ -72,32 +74,25 @@ Gemini AI
 
 ### Database
 
-* MongoDB
+* PostgreSQL (User Service)
+* MongoDB (Activity Service and AI Service)
 
 ---
 
 ## 📂 Project Structure
 
-AI-Integrated-Fitness-Microservice
-
-├── fitness-microservice-backend
-
-│ ├── api-gateway
-
-│ ├── user-service
-
-│ ├── activity-service
-
-│ ├── ai-service
-
-│ └── service-registry
-
-│
-
-└── fitness-microservice-frontend
-
 ```
-└── fitness-frontend
+AI-Integrated-Fitness-Microservice
+├── fitness-microservice-backend
+│   ├── configserver      # Spring Cloud Config Server – central config for all services
+│   ├── eureka            # Eureka service registry
+│   ├── gateway           # API Gateway – JWT validation, routing, user sync
+│   ├── userservice       # Users (PostgreSQL)
+│   ├── activityservice   # Activities (MongoDB), publishes events to Kafka
+│   ├── aiservice         # Consumes Kafka events, calls Gemini (MongoDB)
+│   └── keycloak          # Exported Keycloak "fitness" realm
+└── fitness-microservice-frontend
+    └── fitness-frontend  # React + Vite app
 ```
 
 ---
