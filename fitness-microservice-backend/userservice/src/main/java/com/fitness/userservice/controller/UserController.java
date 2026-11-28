@@ -15,8 +15,14 @@ public class UserController {
     private UserService userService;
 
     @GetMapping("/{userId}")
-    public ResponseEntity<UserResponse> getUserProfile(@PathVariable String userId){
-        return ResponseEntity.ok(userService.getUserProfile(userId));
+    public ResponseEntity<UserResponse> getUserProfile(
+            @PathVariable String userId,
+            @RequestHeader("X-User-ID") String currentUserId){
+        // X-User-ID is set by the gateway from the validated JWT. Other users' profiles
+        // return 404 so their existence isn't revealed.
+        return userService.getUserProfile(userId, currentUserId)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
     }
 
     @PostMapping("/register")
