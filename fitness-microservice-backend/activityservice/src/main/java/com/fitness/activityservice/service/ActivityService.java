@@ -5,16 +5,19 @@ import com.fitness.activityservice.dto.ActivityRequest;
 import com.fitness.activityservice.dto.ActivityResponse;
 import com.fitness.activityservice.model.Activity;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ActivityService {
     private final ActivityRepository activityRepository;
     private final UserValidationService userValidationService;
@@ -24,9 +27,9 @@ public class ActivityService {
     private String topicName;
 
     public ActivityResponse trackActivity(ActivityRequest request) {
-        boolean isValidUser=userValidationService.validateUser(request.getUserId());
-        if(!isValidUser){
-            throw new RuntimeException("Invalid user id: " + request.getUserId());
+        if (!userValidationService.validateUser(request.getUserId())) {
+            // The user id comes from the validated JWT, so this means the user isn't registered
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "User is not registered");
         }
         Activity activity = Activity.builder()
                 .userId(request.getUserId())
@@ -38,15 +41,20 @@ public class ActivityService {
                 .build();
 
         Activity savedActivity = activityRepository.save(activity);
+        log.info("Saved activity {} for user {}", savedActivity.getId(), savedActivity.getUserId());
+
+        // The activity is already saved; a Kafka failure only means no AI recommendation,
+        // so it is logged rather than failing the request.
         try {
-            kafkaTemplate.send(topicName, savedActivity.getUserId(), savedActivity);
+            kafkaTemplate.send(topicName, savedActivity.getUserId(), savedActivity)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            log.error("Failed to publish activity {} to Kafka", savedActivity.getId(), ex);
+                        }
+                    });
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("Failed to publish activity {} to Kafka", savedActivity.getId(), e);
         }
-
-
-        System.out.println("Saved Successfully: " + savedActivity);
-
 
         return mapToResponse(savedActivity);
     }
@@ -63,7 +71,6 @@ public class ActivityService {
         response.setCreatedAt(activity.getCreatedAt());
         response.setUpdatedAt(activity.getUpdatedAt());
         return response;
-
     }
 
     /** Returns the activity only if it belongs to the given user. */
@@ -74,15 +81,10 @@ public class ActivityService {
     }
 
     public List<ActivityResponse> getUserActivities(String userId) {
-
-        System.out.println("Fetching activities for user = " + userId);
-
-        List<Activity> activityList = activityRepository.findByUserId(userId);
-
-        System.out.println("Found activities = " + activityList.size());
-
-        return activityList.stream()
+        List<ActivityResponse> activities = activityRepository.findByUserId(userId).stream()
                 .map(this::mapToResponse)
-                .collect(Collectors.toList());
+                .toList();
+        log.debug("Found {} activities for user {}", activities.size(), userId);
+        return activities;
     }
 }

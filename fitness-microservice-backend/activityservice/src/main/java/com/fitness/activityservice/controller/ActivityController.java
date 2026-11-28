@@ -3,12 +3,14 @@ package com.fitness.activityservice.controller;
 import com.fitness.activityservice.dto.ActivityRequest;
 import com.fitness.activityservice.dto.ActivityResponse;
 import com.fitness.activityservice.service.ActivityService;
+import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+// X-User-ID is set by the gateway from the validated JWT.
 @RestController
 @RequestMapping("api/activities")
 @AllArgsConstructor
@@ -18,7 +20,7 @@ public class ActivityController {
 
     @PostMapping
     public ResponseEntity<ActivityResponse> trackActivity(
-            @RequestBody ActivityRequest request,
+            @Valid @RequestBody ActivityRequest request,
             @RequestHeader("X-User-ID") String userId) {
 
         request.setUserId(userId);
@@ -29,14 +31,7 @@ public class ActivityController {
     public ResponseEntity<List<ActivityResponse>> getUserActivities(
             @RequestHeader("X-User-ID") String userId) {
 
-        System.out.println("USER ID = " + userId);
-
-        List<ActivityResponse> activities =
-                activityService.getUserActivities(userId);
-
-        System.out.println("ACTIVITY COUNT = " + activities.size());
-
-        return ResponseEntity.ok(activities);
+        return ResponseEntity.ok(activityService.getUserActivities(userId));
     }
 
     @GetMapping("/{activityId}")

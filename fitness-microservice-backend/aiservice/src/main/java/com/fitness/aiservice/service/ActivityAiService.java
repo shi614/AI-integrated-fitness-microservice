@@ -28,7 +28,7 @@ public class ActivityAiService {
             log.error("Gemini call failed for activity {}", activity.getId(), e);
             return createDefaultRecommendation(activity);
         }
-        log.info("RESPONSE FROM AI {} " ,aiResponse);
+        log.debug("Raw Gemini response for activity {}: {}", activity.getId(), aiResponse);
         return processAIResponse(activity,aiResponse);
     }
 
@@ -48,9 +48,7 @@ public class ActivityAiService {
                     .replace("```", "")
                     .trim();
 
-            System.out.println("CLEAN JSON = ");
-            System.out.println(jsonContent);
-            //log.info("RESPONSE FROM CLEAN AI {} " ,jsonContent);
+            log.debug("Cleaned AI JSON for activity {}: {}", activity.getId(), jsonContent);
             JsonNode analysisJson = mapper.readTree(jsonContent);
             JsonNode analysisNode = analysisJson.path("analysis");
             StringBuilder fullAnalysis=new StringBuilder();
@@ -66,7 +64,7 @@ public class ActivityAiService {
             return Recommendation.builder()
                     .activityId(activity.getId())
                     .userId(activity.getUserId())
-                    .type(activity.getType().toString())
+                    .type(String.valueOf(activity.getType()))
                     .recommendation(fullAnalysis.toString().trim())
                     .improvements(improvements)
                     .suggestions(suggestions)
@@ -75,7 +73,7 @@ public class ActivityAiService {
                     .build();
 
         }catch (Exception e){
-            e.printStackTrace();
+            log.warn("Could not parse AI response for activity {}, using default recommendation", activity.getId(), e);
             return createDefaultRecommendation(activity);
 
         }

@@ -1,5 +1,6 @@
 package com.fitness.aiservice.service;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -7,7 +8,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import java.util.Map;
 
 @Service
-
+@Slf4j
 public class GeminiService {
     private final WebClient webClient;
 
@@ -22,9 +23,9 @@ public class GeminiService {
     }
 
     public String getRecommendations(String details){
-        System.out.println("URL = " + geminiApiUrl);
-        System.out.println("KEY PRESENT = " + (geminiApiKey != null && !geminiApiKey.isBlank()));
         if (geminiApiUrl == null || geminiApiUrl.isBlank() || geminiApiKey == null || geminiApiKey.isBlank()) {
+            // Caller falls back to a default recommendation
+            log.warn("Gemini API is not configured (set GEMINI_URL and GEMINI_KEY in aiservice/.env)");
             return "Gemini API is not configured";
         }
 
@@ -36,7 +37,8 @@ public class GeminiService {
                 }
         );
 
-        String response = webClient.post()
+        log.debug("Calling Gemini at {}", geminiApiUrl);
+        return webClient.post()
                 .uri(geminiApiUrl)
                 .header("Content-Type","application/json")
                 .header("X-goog-api-key",geminiApiKey)
@@ -44,7 +46,5 @@ public class GeminiService {
                 .retrieve()
                 .bodyToMono(String.class)
                 .block();
-
-        return response;
     }
 }

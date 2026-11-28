@@ -2,13 +2,14 @@ package com.fitness.gateway.user;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientRequestException;
-import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.publisher.Mono;
 
+/**
+ * Calls user-service directly (via Eureka) to sync Keycloak users. Errors are logged and
+ * propagated; KeycloakUserSyncFilter turns them into a 503 for the client.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -16,44 +17,22 @@ public class UserService {
     private final WebClient userServiceWebClient;
 
     public Mono<Boolean> validateUser(String userId){
-        log.info("Calling User Service for {}", userId);
-
-            return userServiceWebClient.get()
-                    .uri("/api/users/{userId}/validate",userId)
-                    .retrieve()
-                    .bodyToMono(Boolean.class)
-                    .onErrorResume(WebClientResponseException.class, e-> {
-
-                        System.out.println("USER SERVICE ERROR = " + e.getStatusCode());
-                        e.printStackTrace();
-
-                        if (e.getStatusCode() == HttpStatus.NOT_FOUND)
-                            return Mono.error(new RuntimeException("User not found: " + userId));
-
-                        else if (e.getStatusCode() == HttpStatus.BAD_REQUEST)
-                            return Mono.error(new RuntimeException("Invalid request: " + userId));
-
-                       return Mono.error(new RuntimeException("Unexpected error: " + userId));
-
-
-                    });
+        log.debug("Validating user {}", userId);
+        return userServiceWebClient.get()
+                .uri("/api/users/{userId}/validate", userId)
+                .retrieve()
+                .bodyToMono(Boolean.class)
+                .doOnError(e -> log.error("User validation call failed for {}: {}", userId, e.getMessage()));
     }
 
     public Mono<UserResponse> registerUser(RegisterRequest registerRequest) {
-        log.info("Calling User Registration for {}", registerRequest.getEmail());
-
+        log.info("Registering user {}", registerRequest.getEmail());
         return userServiceWebClient.post()
                 .uri("/api/users/register")
                 .bodyValue(registerRequest)
                 .retrieve()
                 .bodyToMono(UserResponse.class)
-                .onErrorResume(WebClientResponseException.class, e-> {
-                    if (e.getStatusCode() == HttpStatus.BAD_REQUEST)
-                        return Mono.error(new RuntimeException("Bad request: " + e.getMessage()));
-
-                    return Mono.error(new RuntimeException("Unexpected error: " + e.getMessage()));
-
-
-                });
+                .doOnError(e -> log.error("User registration call failed for {}: {}",
+                        registerRequest.getEmail(), e.getMessage()));
     }
 }
