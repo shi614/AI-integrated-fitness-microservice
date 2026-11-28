@@ -1,0 +1,15 @@
+# IDE settings (personal, not shared)
+.idea/
+*.iml
+.vscode/
+
+# Dependencies and build output
+node_modules/
+target/
+dist/
+
+# Logs
+*.log
+
+# Local secrets
+.env
