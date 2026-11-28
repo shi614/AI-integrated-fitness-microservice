@@ -8,7 +8,9 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          jwk-set-uri: http://localhost:8181/realms/master/protocol/openid-connect/certs
+          # App users live in the dedicated "fitness" realm (master is only for Keycloak admins)
+          issuer-uri: http://localhost:8181/realms/fitness
+          jwk-set-uri: http://localhost:8181/realms/fitness/protocol/openid-connect/certs
   cloud:
    gateway:
      server:
