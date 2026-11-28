@@ -24,7 +24,9 @@ public class RecommendationController {
 
     @GetMapping("/activity/{activityId}")
     public ResponseEntity<Recommendation> getActivityRecommendation(@PathVariable String activityId){
-        return ResponseEntity.ok(recommendationService.getActivityRecommendation(activityId));
-
+        // 404 while the AI recommendation is still being generated (it is created asynchronously via Kafka)
+        return recommendationService.getActivityRecommendation(activityId)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
     }
 }

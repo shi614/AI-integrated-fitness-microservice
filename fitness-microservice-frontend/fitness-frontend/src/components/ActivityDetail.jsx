@@ -1,35 +1,90 @@
-import React, { useEffect, useState } from 'react';
-import { Box, Card, CardContent, Divider, Typography } from '@mui/material';
-import { getActivityDetail } from '../services/api';
+import { useEffect, useState } from 'react';
+import { Box, Card, CardContent, CircularProgress, Divider, Typography } from '@mui/material';
+import { getActivity, getActivityRecommendation } from '../services/api';
 import { useParams } from 'react-router';
 
-const ActivityDetail = () => {
+// The AI recommendation is generated asynchronously (Kafka -> Gemini), so it may not
+// exist yet when this page opens. Poll for it for a while before giving up.
+const POLL_INTERVAL_MS = 5000;
+const MAX_POLLS = 12; // ~1 minute
 
+const Section = ({ title, items, emptyText }) => (
+  <>
+    <Typography variant="h6">{title}</Typography>
+    {items?.length > 0 ? (
+      items.map((item, index) => <Typography key={index}>• {item}</Typography>)
+    ) : (
+      <Typography>{emptyText}</Typography>
+    )}
+  </>
+);
+
+const ActivityDetail = () => {
   const { id } = useParams();
   const [activity, setActivity] = useState(null);
+  const [activityError, setActivityError] = useState(null);
   const [recommendation, setRecommendation] = useState(null);
+  // 'loading' | 'pending' (still being generated) | 'ready' | 'timeout' | 'error'
+  const [recStatus, setRecStatus] = useState('loading');
 
   useEffect(() => {
-    const fetchActivityDetail = async () => {
+    let cancelled = false;
+
+    getActivity(id)
+      .then((response) => {
+        if (!cancelled) setActivity(response.data);
+      })
+      .catch((error) => {
+        console.error('Error fetching activity:', error);
+        if (!cancelled) {
+          setActivityError(
+            error.response?.status === 404 ? 'Activity not found.' : 'Could not load this activity.'
+          );
+        }
+      });
+
+    return () => { cancelled = true; };
+  }, [id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer;
+    let attempts = 0;
+
+    const fetchRecommendation = async () => {
+      attempts += 1;
       try {
-        const response = await getActivityDetail(id);
-
-        console.log("Activity Detail Response:", response.data);
-
-        setActivity(response.data);
+        const response = await getActivityRecommendation(id);
+        if (cancelled) return;
         setRecommendation(response.data);
-
+        setRecStatus('ready');
       } catch (error) {
-        console.error('Error fetching activity detail:', error);
-
-        if (error.response) {
-          console.log("Error Response:", error.response.data);
+        if (cancelled) return;
+        if (error.response?.status === 404) {
+          if (attempts < MAX_POLLS) {
+            setRecStatus('pending');
+            timer = setTimeout(fetchRecommendation, POLL_INTERVAL_MS);
+          } else {
+            setRecStatus('timeout');
+          }
+        } else {
+          console.error('Error fetching recommendation:', error);
+          setRecStatus('error');
         }
       }
     };
 
-    fetchActivityDetail();
+    fetchRecommendation();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [id]);
+
+  if (activityError) {
+    return <Typography color="error">{activityError}</Typography>;
+  }
 
   if (!activity) {
     return <Typography>Loading...</Typography>;
@@ -42,71 +97,73 @@ const ActivityDetail = () => {
           <Typography variant="h5" gutterBottom>
             Activity Detail
           </Typography>
-
           <Typography>Type: {activity.type}</Typography>
-          <Typography>Duration: {activity.duration}</Typography>
-          <Typography>
-            Calories Burned: {activity.caloriesBurned}
-          </Typography>
-
+          <Typography>Duration: {activity.duration} minutes</Typography>
+          <Typography>Calories Burned: {activity.caloriesBurned}</Typography>
           {activity.createdAt && (
-            <Typography>
-              Date: {new Date(activity.createdAt).toLocaleString()}
-            </Typography>
+            <Typography>Date: {new Date(activity.createdAt).toLocaleString()}</Typography>
           )}
         </CardContent>
       </Card>
 
-      {recommendation && (
-        <Card>
-          <CardContent>
-            <Typography variant="h5" gutterBottom>
-              AI Recommendations
+      <Card>
+        <CardContent>
+          <Typography variant="h5" gutterBottom>
+            AI Recommendations
+          </Typography>
+
+          {(recStatus === 'loading' || recStatus === 'pending') && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <CircularProgress size={20} />
+              <Typography>
+                {recStatus === 'pending'
+                  ? 'Your AI recommendation is being generated...'
+                  : 'Loading recommendation...'}
+              </Typography>
+            </Box>
+          )}
+
+          {recStatus === 'timeout' && (
+            <Typography>
+              The recommendation is taking longer than expected. Please check back later.
             </Typography>
+          )}
 
-            <Typography variant="h6">
-              Analysis
-            </Typography>
+          {recStatus === 'error' && (
+            <Typography color="error">Could not load the recommendation.</Typography>
+          )}
 
-            <Typography sx={{ mb: 2 }}>
-              {recommendation?.recommendation ||
-                "No recommendation available"}
-            </Typography>
+          {recStatus === 'ready' && recommendation && (
+            <>
+              <Typography variant="h6">Analysis</Typography>
+              <Typography sx={{ mb: 2, whiteSpace: 'pre-line' }}>
+                {recommendation.recommendation || 'No recommendation available'}
+              </Typography>
 
-            <Divider sx={{ my: 2 }} />
+              <Divider sx={{ my: 2 }} />
+              <Section
+                title="Improvements"
+                items={recommendation.improvements}
+                emptyText="No improvements available"
+              />
 
-            <Typography variant="h6">
-              Improvements
-            </Typography>
+              <Divider sx={{ my: 2 }} />
+              <Section
+                title="Next Workout"
+                items={recommendation.suggestions}
+                emptyText="No suggestions available"
+              />
 
-            {recommendation?.improvements?.length > 0 ? (
-              recommendation.improvements.map((improvement, index) => (
-                <Typography key={index}>
-                  • {improvement}
-                </Typography>
-              ))
-            ) : (
-              <Typography>No improvements available</Typography>
-            )}
-
-            <Divider sx={{ my: 2 }} />
-
-            <Typography variant="h6">
-              Safety Guidelines
-            </Typography>
-
-            {recommendation?.safety?.length > 0 ? (
-              recommendation.safety.map((safety, index) => (
-                <Typography key={index}>
-                  • {safety}
-                </Typography>
-              ))
-            ) : (
-              <Typography>No safety guidelines available</Typography>
-            )}
-          </CardContent>
-        </Card>
-      )}
+              <Divider sx={{ my: 2 }} />
+              <Section
+                title="Safety Guidelines"
+                items={recommendation.safety}
+                emptyText="No safety guidelines available"
+              />
+            </>
+          )}
+        </CardContent>
+      </Card>
     </Box>
   );
 };

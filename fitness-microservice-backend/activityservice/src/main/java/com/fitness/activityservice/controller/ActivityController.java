@@ -38,4 +38,14 @@ public class ActivityController {
 
         return ResponseEntity.ok(activities);
     }
+
+    @GetMapping("/{activityId}")
+    public ResponseEntity<ActivityResponse> getActivity(
+            @PathVariable String activityId,
+            @RequestHeader("X-User-ID") String userId) {
+
+        return activityService.getActivityById(activityId, userId)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
 }

@@ -10,6 +10,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -63,6 +64,13 @@ public class ActivityService {
         response.setUpdatedAt(activity.getUpdatedAt());
         return response;
 
+    }
+
+    /** Returns the activity only if it belongs to the given user. */
+    public Optional<ActivityResponse> getActivityById(String activityId, String userId) {
+        return activityRepository.findById(activityId)
+                .filter(activity -> userId != null && userId.equals(activity.getUserId()))
+                .map(this::mapToResponse);
     }
 
     public List<ActivityResponse> getUserActivities(String userId) {

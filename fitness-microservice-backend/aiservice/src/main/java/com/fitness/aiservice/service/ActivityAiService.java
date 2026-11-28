@@ -19,7 +19,15 @@ public class ActivityAiService {
 
     public Recommendation generateRecommendation(Activity activity){
         String prompt= createPromptForActivity(activity);
-        String aiResponse=geminiService.getRecommendations(prompt);
+        String aiResponse;
+        try {
+            aiResponse = geminiService.getRecommendations(prompt);
+        } catch (Exception e) {
+            // Rate limits, timeouts, bad keys etc. Save a fallback recommendation instead of
+            // failing the Kafka message (which would be retried and then dropped).
+            log.error("Gemini call failed for activity {}", activity.getId(), e);
+            return createDefaultRecommendation(activity);
+        }
         log.info("RESPONSE FROM AI {} " ,aiResponse);
         return processAIResponse(activity,aiResponse);
     }
@@ -52,7 +60,7 @@ public class ActivityAiService {
             addAnalysisSection(fullAnalysis,analysisNode,"caloriesBurned","Calories Burned:");
 
             List<String> improvements=extractImprovements(analysisJson.path("improvements"));
-            List<String> suggestions=extractNextWorkout(analysisJson.path("suggestions"));
+            List<String> suggestions=extractNextWorkout(analysisJson.path("nextWorkout"));
             List<String> safety=extractSafetyGuidelines(analysisJson.path("safety"));
 
             return Recommendation.builder()
@@ -77,7 +85,7 @@ public class ActivityAiService {
         return Recommendation.builder()
                 .activityId(activity.getId())
                 .userId(activity.getUserId())
-                .type(activity.getType().toString())
+                .type(String.valueOf(activity.getType()))
                 .recommendation("Unable to generate detailed analysis")
                 .improvements(Collections.singletonList("Continue With your current routine"))
                 .suggestions(Collections.singletonList("Consider Consulting a fitness consultant"))

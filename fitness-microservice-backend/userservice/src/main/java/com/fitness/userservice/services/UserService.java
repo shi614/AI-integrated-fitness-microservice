@@ -17,8 +17,18 @@ public class UserService {
 
         if(repository.existsByEmail(request.getEmail())){
             User existingUser= repository.findByEmail(request.getEmail());
+            // Link the existing account to the current Keycloak id (it may be missing,
+            // or Keycloak may have issued a new id). Otherwise validation by keycloakId
+            // keeps failing and the user can never create activities.
+            if (request.getKeycloakId() != null
+                    && !request.getKeycloakId().equals(existingUser.getKeycloakId())) {
+                log.info("Updating keycloakId for existing user {}", existingUser.getEmail());
+                existingUser.setKeycloakId(request.getKeycloakId());
+                existingUser = repository.save(existingUser);
+            }
             UserResponse userResponse = new UserResponse();
             userResponse.setId(existingUser.getId());
+            userResponse.setKeycloakId(existingUser.getKeycloakId());
             userResponse.setPassword(existingUser.getPassword());
             userResponse.setEmail(existingUser.getEmail());
             userResponse.setFirstname(existingUser.getFirstname());
