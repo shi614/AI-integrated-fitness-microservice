@@ -54,10 +54,10 @@ public class ActivityAiService {
             JsonNode analysisJson = mapper.readTree(jsonContent);
             JsonNode analysisNode = analysisJson.path("analysis");
             StringBuilder fullAnalysis=new StringBuilder();
-            addAnalysisSection(fullAnalysis,analysisNode,"overall","Overall:");
-            addAnalysisSection(fullAnalysis,analysisNode,"pace","Pace:");
-            addAnalysisSection(fullAnalysis,analysisNode,"heartRate","Heart Rate:");
-            addAnalysisSection(fullAnalysis,analysisNode,"caloriesBurned","Calories Burned:");
+            addAnalysisSection(fullAnalysis,analysisNode,"overall","Overall: ");
+            addAnalysisSection(fullAnalysis,analysisNode,"pace","Pace: ");
+            addAnalysisSection(fullAnalysis,analysisNode,"heartRate","Heart Rate: ");
+            addAnalysisSection(fullAnalysis,analysisNode,"caloriesBurned","Calories Burned: ");
 
             List<String> improvements=extractImprovements(analysisJson.path("improvements"));
             List<String> suggestions=extractNextWorkout(analysisJson.path("nextWorkout"));
@@ -137,7 +137,7 @@ public class ActivityAiService {
             improvementsNode.forEach(improvement->{
                 String area=improvement.path("area").asText();
                 String detail=improvement.path("recommendation").asText();
-                improvements.add(String.format("%s:%s",area,detail));
+                improvements.add(String.format("%s: %s", area, detail));
             });
         }
         return improvements.isEmpty() ?
