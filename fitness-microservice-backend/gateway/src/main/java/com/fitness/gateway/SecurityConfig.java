@@ -20,7 +20,12 @@ public class SecurityConfig {
     public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http){
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
-                .authorizeExchange(exchange->exchange.anyExchange().authenticated())
+                .authorizeExchange(exchange->exchange
+                        // Internal user-service endpoints: only the gateway's own user sync
+                        // (KeycloakUserSyncFilter) calls these, directly via Eureka. Clients
+                        // must not be able to register accounts or probe which user ids exist.
+                        .pathMatchers("/api/users/register", "/api/users/*/validate").denyAll()
+                        .anyExchange().authenticated())
                 .oauth2ResourceServer(oauth2->oauth2.jwt(Customizer.withDefaults()))
                 .build();
 
