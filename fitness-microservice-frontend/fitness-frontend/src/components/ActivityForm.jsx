@@ -1,67 +1,123 @@
-import { Box, Button, FormControl, InputLabel, MenuItem, Select, TextField } from '@mui/material'
-import React, { useState } from 'react'
+import { useState } from 'react';
+import {
+  Alert, Box, Button, Card, CardContent, InputAdornment, ListItemIcon, MenuItem, Stack,
+  TextField, Typography,
+} from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
 import { addActivity } from '../services/api';
+import { ACTIVITY_TYPES } from '../activityTypes';
+
+const EMPTY = { type: 'RUNNING', duration: '', caloriesBurned: '' };
+
+const isPositiveInt = (value) => /^\d+$/.test(String(value)) && Number(value) > 0;
 
 const ActivityForm = ({ onActivityAdded }) => {
+  const [activity, setActivity] = useState(EMPTY);
+  const [touched, setTouched] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState(null); // { severity, message }
 
-    const [activity, setActivity] = useState({
-        type: "RUNNING", duration: '', caloriesBurned: '',
-        additionalMetrics: {}
-    });
+  const durationError = touched && !isPositiveInt(activity.duration);
+  const caloriesError = touched && !isPositiveInt(activity.caloriesBurned);
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        console.log("Form Submitted");
-        console.log(activity);
-        try {
-            await addActivity(activity);
-            console.log("API Success");
-            onActivityAdded();
-            setActivity({ type: "RUNNING", duration: '', caloriesBurned: '', 
-                additionalMetrics: {} });
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setTouched(true);
+    setResult(null);
+    if (!isPositiveInt(activity.duration) || !isPositiveInt(activity.caloriesBurned)) return;
 
-        } catch (error) {
-            console.error(error);
+    setSubmitting(true);
+    try {
+      const response = await addActivity({
+        type: activity.type,
+        duration: Number(activity.duration),
+        caloriesBurned: Number(activity.caloriesBurned),
+        additionalMetrics: {},
+      });
+      onActivityAdded(response.data);
+      setActivity(EMPTY);
+      setTouched(false);
+      setResult({ severity: 'success', message: 'Workout saved! Your AI analysis is on its way.' });
+    } catch (error) {
+      console.error('Error adding activity:', error);
+      setResult({ severity: 'error', message: 'Could not save the workout. Please try again.' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-        }
-    };
+  const update = (field) => (e) => setActivity({ ...activity, [field]: e.target.value });
 
-    return (
-        <Box component="form" sx={{ mb: 2 }} onSubmit={handleSubmit}>
-            <FormControl fullWidth sx={{ mb: 2 }}>
-                <InputLabel>Activity Type</InputLabel>
-                <Select
-                    value={activity.type}
-                    onChange={(e) => { setActivity({ ...activity, type: e.target.value }) }}
-                >
-                    <MenuItem value={"RUNNING"}>Running</MenuItem>
-                    <MenuItem value={"CYCLING"}>Cycling</MenuItem>
-                    <MenuItem value={"SWIMMING"}>Swimming</MenuItem>
-                </Select>
-            </FormControl>
+  return (
+    <Card>
+      <CardContent sx={{ p: 3 }}>
+        <Typography variant="h6" component="h2" sx={{ mb: 0.5 }}>
+          Log a workout
+        </Typography>
+        <Typography color="text.secondary" sx={{ mb: 3, fontSize: 14 }}>
+          Add your session to get an AI analysis.
+        </Typography>
 
-            <TextField fullWidth
-                label="Duration "
-                type="number"
-                sx={{ mb: 2 }}
-                value={activity.duration}
-                onChange={(e) => setActivity({ ...activity, duration: e.target.value })}
+        <Box component="form" noValidate onSubmit={handleSubmit}>
+          <Stack spacing={2.5}>
+            <TextField select label="Activity type" value={activity.type} onChange={update('type')} fullWidth>
+              {ACTIVITY_TYPES.map(({ value, label, Icon }) => (
+                <MenuItem key={value} value={value}>
+                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                    <ListItemIcon sx={{ minWidth: 36 }}>
+                      <Icon fontSize="small" />
+                    </ListItemIcon>
+                    {label}
+                  </Box>
+                </MenuItem>
+              ))}
+            </TextField>
+
+            <TextField
+              label="Duration"
+              type="number"
+              value={activity.duration}
+              onChange={update('duration')}
+              error={durationError}
+              helperText={durationError ? 'Enter a whole number of minutes greater than 0' : ' '}
+              fullWidth
+              slotProps={{
+                htmlInput: { min: 1, step: 1 },
+                input: { endAdornment: <InputAdornment position="end">min</InputAdornment> },
+              }}
             />
 
-            <TextField fullWidth
-                label="Calories Burned "
-                type="number"
-                sx={{ mb: 2 }}
-                value={activity.caloriesBurned}
-                onChange={(e) => setActivity({ ...activity, caloriesBurned: e.target.value })}
+            <TextField
+              label="Calories burned"
+              type="number"
+              value={activity.caloriesBurned}
+              onChange={update('caloriesBurned')}
+              error={caloriesError}
+              helperText={caloriesError ? 'Enter a whole number greater than 0' : ' '}
+              fullWidth
+              slotProps={{
+                htmlInput: { min: 1, step: 1 },
+                input: { endAdornment: <InputAdornment position="end">kcal</InputAdornment> },
+              }}
             />
 
-            <Button type='submit' variant='contained'>
-                Add Activity
+            {result && <Alert severity={result.severity}>{result.message}</Alert>}
+
+            <Button
+              type="submit"
+              variant="contained"
+              size="large"
+              startIcon={<AddIcon />}
+              disabled={submitting}
+              fullWidth
+            >
+              {submitting ? 'Saving…' : 'Add workout'}
             </Button>
+          </Stack>
         </Box>
+      </CardContent>
+    </Card>
+  );
+};
 
-    )
-}
-
-export default ActivityForm
+export default ActivityForm;
