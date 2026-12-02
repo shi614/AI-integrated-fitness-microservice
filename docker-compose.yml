@@ -1,0 +1,180 @@
+# Full stack: frontend + 6 Spring Boot services + Keycloak + Kafka + MongoDB + PostgreSQL.
+# Setup: cp .env.example .env, edit it, then:  docker compose up -d --build
+# Only Caddy (ports 80/443) is reachable from outside; everything else stays on the internal network.
+
+x-spring-service: &spring-service
+  restart: unless-stopped
+  environment: &spring-env
+    CONFIG_SERVER_URL: http://configserver:8888
+    EUREKA_URL: http://eureka:8761/eureka/
+    JAVA_TOOL_OPTIONS: -Xmx320m -XX:+UseSerialGC
+  depends_on: &spring-depends
+    configserver: { condition: service_healthy }
+    eureka: { condition: service_healthy }
+
+services:
+  # ---------- Infrastructure ----------
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: fitness-micro-user
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+
+  kafka:
+    image: apache/kafka:4.3.0
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
+
+  # Copies the realm export, swapping the dev URL (localhost:5173) for the real one.
+  keycloak-realm:
+    image: alpine:3
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    command: sh -c 'sed "s#http://localhost:5173#https://$$DOMAIN#g" /src/fitness-realm.json > /import/fitness-realm.json'
+    volumes:
+      - ./fitness-microservice-backend/keycloak:/src:ro
+      - keycloak-import:/import
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.6.2
+    restart: unless-stopped
+    command: start --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: postgres
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      # Served at https://DOMAIN/auth behind Caddy
+      KC_HOSTNAME: https://${DOMAIN}/auth
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      JAVA_OPTS_KC_HEAP: -Xmx512m
+    volumes:
+      - keycloak-import:/opt/keycloak/data/import:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      keycloak-realm: { condition: service_completed_successfully }
+
+  # ---------- Spring Boot services ----------
+  configserver:
+    build: { context: ./fitness-microservice-backend, args: { SERVICE: configserver } }
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:+UseSerialGC
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/localhost/8888"]
+      interval: 5s
+      retries: 30
+
+  eureka:
+    build: { context: ./fitness-microservice-backend, args: { SERVICE: eureka } }
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:+UseSerialGC
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/localhost/8761"]
+      interval: 5s
+      retries: 30
+
+  userservice:
+    <<: *spring-service
+    build: { context: ./fitness-microservice-backend, args: { SERVICE: userservice } }
+    environment:
+      <<: *spring-env
+      DB_URL: jdbc:postgresql://postgres:5432/fitness-micro-user
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      <<: *spring-depends
+      postgres: { condition: service_healthy }
+
+  activityservice:
+    <<: *spring-service
+    build: { context: ./fitness-microservice-backend, args: { SERVICE: activityservice } }
+    environment:
+      <<: *spring-env
+      MONGO_URI: mongodb://mongo:27017
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      <<: *spring-depends
+      mongo: { condition: service_started }
+      kafka: { condition: service_started }
+
+  aiservice:
+    <<: *spring-service
+    build: { context: ./fitness-microservice-backend, args: { SERVICE: aiservice } }
+    environment:
+      <<: *spring-env
+      MONGO_URI: mongodb://mongo:27017
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      GEMINI_URL: ${GEMINI_URL:-}
+      GEMINI_KEY: ${GEMINI_KEY:-}
+    depends_on:
+      <<: *spring-depends
+      mongo: { condition: service_started }
+      kafka: { condition: service_started }
+
+  gateway:
+    <<: *spring-service
+    build: { context: ./fitness-microservice-backend, args: { SERVICE: gateway } }
+    environment:
+      <<: *spring-env
+      # Tokens are issued for the public URL; signing keys are fetched over the internal network.
+      KEYCLOAK_ISSUER_URI: https://${DOMAIN}/auth/realms/fitness
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/auth/realms/fitness/protocol/openid-connect/certs
+      CORS_ALLOWED_ORIGINS: https://${DOMAIN}
+
+  # ---------- Frontend + HTTPS reverse proxy ----------
+  web:
+    build: ./fitness-microservice-frontend/fitness-frontend
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - gateway
+      - keycloak
+
+volumes:
+  postgres-data:
+  mongo-data:
+  keycloak-import:
+  caddy-data:
+  caddy-config:

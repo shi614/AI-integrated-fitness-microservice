@@ -1,0 +1,22 @@
+# Everything is served from one domain, so the browser never makes cross-origin calls:
+#   /api/*   -> API Gateway
+#   /auth/*  -> Keycloak (login pages, tokens)
+#   anything else -> the React app
+# Caddy gets and renews the HTTPS certificate for {$DOMAIN} automatically.
+{$DOMAIN} {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy gateway:8080
+	}
+
+	handle /auth/* {
+		reverse_proxy keycloak:8080
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

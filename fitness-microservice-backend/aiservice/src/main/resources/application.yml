@@ -3,7 +3,7 @@ spring:
     name: ai-service
   config:
     import:
-      - optional:configserver:http://localhost:8888
+      - optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
       # Local secrets (GEMINI_URL, GEMINI_KEY). Path depends on the working directory:
       # aiservice/ when run with mvnw, the backend folder when run from IntelliJ.
       - optional:file:.env[.properties]

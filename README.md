@@ -217,6 +217,12 @@ create an account. Add an activity and open it. The AI recommendation appears a 
 
 ---
 
+## ☁️ Deployment
+
+The whole stack runs with one `docker compose up -d --build`. See [DEPLOY.md](DEPLOY.md) for a free deployment on Oracle Cloud.
+
+---
+
 📸 Screenshots
 <img width="1920" height="1200" alt="Screenshot (9)" src="https://github.com/user-attachments/assets/636fd15b-5743-4a50-addd-b42821d02475" />
 <img width="1920" height="1200" alt="Screenshot (6)" src="https://github.com/user-attachments/assets/75cff835-1809-4830-8df7-4e46115b2635" />

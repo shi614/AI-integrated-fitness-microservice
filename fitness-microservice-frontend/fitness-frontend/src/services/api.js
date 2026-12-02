@@ -1,6 +1,8 @@
 import axios from "axios"
 
-const API_URL = 'http://localhost:8080/api'
+// Dev: the gateway on localhost:8080. Production: /api on the same domain (or VITE_API_URL).
+const API_URL = import.meta.env.VITE_API_URL
+    ?? (import.meta.env.DEV ? 'http://localhost:8080/api' : '/api')
 
 const api = axios.create({
     baseURL: API_URL
